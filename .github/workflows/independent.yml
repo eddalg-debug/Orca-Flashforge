@@ -1,0 +1,66 @@
+name: Creator 5 Independent
+on:
+  push:
+    branches: [creator5-independent]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  setup:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: creator5
+      - uses: actions/download-artifact@v4
+        with:
+          name: Creator5Mixed-Windows
+          run-id: 51431024468
+          github-token: ${{ github.token }}
+          path: previous
+      - name: Repackage and test profile isolation
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $old=(Resolve-Path previous/Creator5Mixed-Setup.exe).Path
+          if((Get-FileHash $old).Hash -ne '11c61899eef6cd43191bb0690b115376a6fb28f12a956e87413b0d42887cbd2b'){throw 'Unexpected base binary'}
+          $stage="$pwd\stage"
+          $p=Start-Process $old -ArgumentList "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /DIR=`"$stage`"" -Wait -PassThru
+          if($p.ExitCode){throw 'Base install failed'}
+          Get-ChildItem $stage -Filter 'unins000.*' | Remove-Item
+          $gui=(Get-ChildItem $stage -Filter 'flash studio.exe' -Recurse | Select-Object -First 1).FullName
+          $relative=$gui.Substring($stage.Length+1)
+          $folder=$relative.Substring(0,$relative.Length-('flash studio.exe').Length)
+          Set-Content "$stage\gui-path.txt" $relative -Encoding UTF8
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /target:winexe /out:stage\Creator5Mixed.exe creator5\Start.cs
+          if($LASTEXITCODE){throw 'Launcher compilation failed'}
+          $method=[Reflection.Assembly]::LoadFile("$stage\Creator5Mixed.exe").GetType('Start').GetMethod('Import')
+          $src="$pwd\fake stock"; $dst="$pwd\fake mixed"
+          foreach($kind in 'machine','process','filament'){
+            New-Item -ItemType Directory "$src\default\$kind" -Force
+            Set-Content "$src\default\$kind\sample.json" 'stock'
+          }
+          Set-Content "$src\default\machine\login.ini" 'skip'
+          New-Item -ItemType Directory "$dst\user\default\machine" -Force
+          Set-Content "$dst\user\default\machine\sample.json" 'custom'
+          if($method.Invoke($null,@($src,$dst)) -ne 2){throw 'Copy failed'}
+          if((Get-Content "$dst\user\default\machine\sample.json") -ne 'custom'){throw 'Overwrite'}
+          if(Test-Path "$dst\user\default\machine\login.ini"){throw 'Unexpected file'}
+          Set-Content "$dst\user\default\process\sample.json" 'edited'
+          if($method.Invoke($null,@($src,$dst)) -ne -1){throw 'Repeated import'}
+          if((Get-Content "$src\default\process\sample.json") -ne 'stock'){throw 'Source changed'}
+          $iscc="${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if(!(Test-Path $iscc)){choco install innosetup -y}
+          & $iscc "/DGuiFolder=$folder" creator5\Independent.iss
+          if($LASTEXITCODE){throw 'Packaging failed'}
+          $setup=(Resolve-Path creator5/Creator5Mixed-Independent-Setup.exe).Path
+          $test="$env:LOCALAPPDATA\Programs\Creator5Mixed"
+          $p=Start-Process $setup -ArgumentList '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES' -Wait -PassThru
+          if($p.ExitCode -or !(Test-Path "$test\Creator5Mixed.exe") -or !(Test-Path "$test\$relative") -or !(Test-Path "$test\${folder}data_dir")){throw 'Install verification failed'}
+          Get-FileHash $setup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Creator5Independent
+          path: creator5/Creator5Mixed-Independent-Setup.exe
+          if-no-files-found: error
