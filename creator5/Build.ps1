@@ -7,11 +7,12 @@ function RunTool($exe,[string[]]$arguments) {
 RunTool python @('apply.py','..')
 Set-Location ..
 $gen='Visual Studio 17 2022'
-$prefix="$pwd/deps/build/OrcaSlicer_dep"
+$root=$pwd.Path.Replace('\','/')
+$prefix="$root/deps/build/OrcaSlicer_dep"
 RunTool cmake @('-S','deps','-B','deps/build','-G',$gen,'-A','x64',"-DDESTDIR=$prefix",'-DCMAKE_BUILD_TYPE=Release')
 RunTool cmake @('--build','deps/build','--config','Release','--target','deps','--parallel','4')
 $sdk=(Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Include" -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName
-RunTool cmake @('-S','.','-B','build','-G',$gen,'-A','x64',"-DWIN10SDK_PATH=$sdk",'-DBBL_RELEASE_TO_PUBLIC=1',"-DCMAKE_PREFIX_PATH=$prefix/usr/local","-DCMAKE_INSTALL_PREFIX=$pwd/stage",'-DCMAKE_BUILD_TYPE=Release')
+RunTool cmake @('-S','.','-B','build','-G',$gen,'-A','x64',"-DWIN10SDK_PATH=$($sdk.Replace('\','/'))",'-DBBL_RELEASE_TO_PUBLIC=1',"-DCMAKE_PREFIX_PATH=$prefix/usr/local","-DCMAKE_INSTALL_PREFIX=$root/stage",'-DCMAKE_BUILD_TYPE=Release')
 RunTool cmake @('--build','build','--config','Release','--parallel','4')
 RunTool cmd @('/c','scripts\run_gettext.bat')
 RunTool cmake @('--build','build','--target','install','--config','Release')
